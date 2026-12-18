@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bunk calculator</title>
+<meta name="claude:search" content="A mobile attendance calculator for college students. Enter lectures attended and lectures held for each subject and set the minimum percentage; it shows how many lectures you can skip, or how many you must attend in a row, to stay above the minimum. Tap Present or Absent after each lecture. Also known as a 75 percent attendance calculator or bunk meter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* layout: one 520px column; overall readout first, then one card per subject */
+:root{--bg:#f3f6f8;--surface:#fff;--ink:#13202a;--muted:#566774;--line:#d9e1e7;--accent:#0b6b6b;--accent-ink:#fff;--ok:#1b7f4d;--warn:#a86300;--bad:#c23b2b;
+--sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0d1419;--surface:#151f26;--ink:#e8eef2;--muted:#93a4b1;--line:#27363f;--accent:#5ccfcf;--accent-ink:#062626;--ok:#4cc38a;--warn:#e3a843;--bad:#ef7b6d}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0d1419;--surface:#151f26;--ink:#e8eef2;--muted:#93a4b1;--line:#27363f;--accent:#5ccfcf;--accent-ink:#062626;--ok:#4cc38a;--warn:#e3a843;--bad:#ef7b6d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--sans);-webkit-text-size-adjust:100%}
+h1,h2{text-wrap:balance;margin:0}
+[hidden]{display:none!important}
+input,button{font:inherit;color:inherit}
+input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.ok{--st:var(--ok)}.edge{--st:var(--warn)}.bad{--st:var(--bad)}.none,.invalid{--st:var(--muted)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+main{max-width:520px;margin:0 auto;padding:24px 16px 56px;display:flex;flex-direction:column;gap:16px}
+h1{font:600 28px/1.15 var(--sans);letter-spacing:-.01em}
+.lede{margin:6px 0 0;color:var(--muted);font-size:15px;max-width:65ch}
+</style>
+<header>
+  <h1>Bunk calculator</h1>
+  <p class="lede">Enter lectures attended and lectures held for each subject. It tells you how many you can skip, or how many you must attend in a row, to stay above your college's minimum.</p>
+</header>
+
+<style>
+.min{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.min label{font-weight:500}
+.min .field{display:flex;align-items:center;gap:8px;font:600 18px var(--mono)}
+.num{height:48px;min-width:0;width:100%;padding:0 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);font:500 18px var(--mono);font-variant-numeric:tabular-nums}
+.min .num{width:84px;text-align:center}
+</style>
+<section class="min">
+  <label for="min">Minimum attendance required</label>
+  <div class="field"><input class="num" id="min" type="number" inputmode="numeric" min="1" max="100" step="1" value="75"><span aria-hidden="true">%</span></div>
+</section>
+
+<style>
+.ov,.card{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--st);border-radius:12px;padding:16px}
+.ov .eyebrow{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.read{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.big{font:600 44px/1 var(--mono);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.pct{font:600 28px/1 var(--mono);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.pill{display:inline-flex;align-items:center;gap:6px;font:600 12px/1 var(--sans);padding:6px 10px;border-radius:999px;border:1px solid var(--st);color:var(--st)}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--st)}
+.bar{position:relative;height:8px;background:var(--line);border-radius:99px;margin:14px 0 12px}
+.fill{display:block;height:100%;width:0;border-radius:99px;background:var(--st);transition:width .25s}
+.tick{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:var(--ink);border-radius:2px}
+.msg{margin:0;font-size:15px}
+.worst{margin:6px 0 0;font-size:14px;color:var(--muted)}
+</style>
+<section class="ov none" id="overall" aria-live="polite">
+  <p class="eyebrow">Overall</p>
+  <div class="read"><span class="big" id="ov-pct">–</span><span class="pill" id="ov-pill">No data</span></div>
+  <div class="bar" id="ov-bar" role="img" aria-label="No attendance yet"><i class="fill" id="ov-fill"></i><b class="tick" id="ov-tick"></b></div>
+  <p class="msg" id="ov-msg">Add a subject to start.</p>
+  <p class="worst" id="ov-worst" hidden></p>
+</section>
+
+<style>
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:4px}
+h2{font:600 20px/1.2 var(--sans)}
+.btn{height:48px;padding:0 18px;border-radius:10px;font-weight:600;cursor:pointer;border:1.5px solid var(--accent);background:transparent;color:var(--accent)}
+.btn.solid{background:var(--accent);color:var(--accent-ink)}
+.btn.small{height:40px;padding:0 14px;font-size:14px}
+.btn:disabled{opacity:.4;cursor:default}
+.sample{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border:1.5px dashed var(--muted);border-radius:12px}
+.sample p{margin:0;font-size:14px;color:var(--muted);flex:1 1 220px}
+</style>
+<div class="head"><h2>Subjects</h2><button class="btn small" id="undo" type="button" disabled>Undo last</button></div>
+<div class="sample" id="sample" hidden>
+  <p>These are sample subjects. Adding your first subject replaces them.</p>
+  <button class="btn small" id="clear-samples" type="button">Clear samples</button>
+</div>
+
+<style>
+#list{display:flex;flex-direction:column;gap:12px}
+.card{--pad:0;padding:14px 16px 16px}
+.top{display:flex;align-items:center;gap:8px;margin:0 -6px 6px 0}
+.name{flex:1;min-width:0;height:44px;padding:0 8px;margin-left:-8px;border:1.5px solid transparent;border-radius:10px;background:transparent;font:600 17px var(--sans)}
+.name:hover{border-color:var(--line)}
+.del{flex:none;width:44px;height:44px;border:0;border-radius:10px;background:transparent;color:var(--muted);font-size:24px;line-height:1;cursor:pointer}
+.counts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0 12px}
+.counts label span{display:block;margin-bottom:4px;font-size:13px;font-weight:500;color:var(--muted)}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.acts .btn{width:100%}
+</style>
+<div id="list"></div>
+
+<style>
+.add{display:flex;gap:10px}
+.add input{flex:1;min-width:0;height:48px;padding:0 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);font:400 16px var(--sans)}
+.err{margin:-6px 0 0;font-size:14px;color:var(--bad)}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:8px;color:var(--muted);font-size:13px}
+.foot p{margin:0;flex:1 1 220px}
+.link{border:0;background:none;padding:10px 0;color:var(--muted);font-size:13px;text-decoration:underline;cursor:pointer}
+</style>
+<form class="add" id="add" autocomplete="off">
+  <input id="new-name" type="text" maxlength="40" placeholder="Subject name" aria-label="New subject name">
+  <button class="btn solid" type="submit">Add subject</button>
+</form>
+<p class="err" id="err" role="alert" hidden></p>
+<div class="foot">
+  <p>Saved in this browser only. Nothing is sent anywhere. Check your college's rule: some count overall attendance, some count each subject.</p>
+  <button class="link" id="reset" type="button">Erase everything</button>
+</div>
+
+</main>
+
+<script>
+(function(){
+  var KEY='bunk-calc-v1';
+  var state, history=[], armTimer;
+  var $=function(id){return document.getElementById(id)};
+  var esc=function(s){return String(s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})};
+  var uid=function(){return 's'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)};
+
+  function samples(){return [
+    {id:uid(),name:'Engineering Mathematics 1',a:21,t:26},
+    {id:uid(),name:'Programming Fundamentals',a:17,t:24},
+    {id:uid(),name:'Engineering Physics',a:12,t:16}
+  ]}
+  function fresh(){return {min:75,sample:true,subjects:samples()}}
+  function valid(d){
+    return !!d && Number.isInteger(d.min) && d.min>=1 && d.min<=100 && Array.isArray(d.subjects) &&
+      d.subjects.every(function(s){return s && typeof s.id==='string' && typeof s.name==='string' && Number.isInteger(s.a) && Number.isInteger(s.t) && s.a>=0 && s.t>=0});
+  }
+  function load(){
+    try{var d=JSON.parse(localStorage.getItem(KEY)); if(valid(d)){d.sample=!!d.sample; return d}}catch(e){}
+    return fresh();
+  }
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
+
+  /* The two formulas that matter.
+     Skip k more lectures and stay at or above m%:  attended*100 >= m*(held+k)  ->  k = floor(100*A/m) - T
+     Attend n in a row to reach m%:  (A+n)*100 >= m*(T+n)  ->  n = ceil((m*T - 100*A)/(100-m)) */
+  function plural(n){return n+' lecture'+(n===1?'':'s')}
+  function pctText(A,T){var p=Math.floor(1000*A/T)/10; return (Number.isInteger(p)?p.toFixed(0):p.toFixed(1))+'%'}
+  function calc(A,T,m){
+    if(A>T) return {status:'invalid',pct:'–',label:'Check numbers',w:0,msg:'Attended is higher than held. Fix one of the two numbers.'};
+    if(T===0) return {status:'none',pct:'–',label:'No data',w:0,msg:'No lectures yet. Tap Present or Absent after each lecture.'};
+    var w=Math.min(100,100*A/T), pct=pctText(A,T);
+    if(100*A>=m*T){
+      var k=Math.floor(100*A/m)-T;
+      if(k>=1) return {status:'ok',pct:pct,label:'Safe',w:w,msg:'You can skip '+plural(k)+' and stay at or above '+m+'%.'};
+      return {status:'edge',pct:pct,label:'On the edge',w:w,msg:'Do not skip the next lecture. One absence drops you below '+m+'%.'};
+    }
+    if(m===100) return {status:'bad',pct:pct,label:'Short',w:w,msg:'100% cannot be reached again after a missed lecture.'};
+    var n=Math.ceil((m*T-100*A)/(100-m));
+    return {status:'bad',pct:pct,label:'Short',w:w,msg:'Attend the next '+plural(n)+' in a row to reach '+m+'%.'};
+  }
+
+  function cardHTML(s){
+    var i=s.id;
+    return '<article class="card none" data-id="'+i+'">'+
+      '<div class="top"><input class="name" id="name-'+i+'" data-f="name" type="text" maxlength="40" value="'+esc(s.name)+'" aria-label="Subject name">'+
+      '<button class="del" id="del-'+i+'" data-act="del" type="button" aria-label="Delete subject">×</button></div>'+
+      '<div class="read"><span class="pct">–</span><span class="pill">No data</span></div>'+
+      '<div class="bar" role="img"><i class="fill"></i><b class="tick"></b></div>'+
+      '<p class="msg"></p>'+
+      '<div class="counts">'+
+        '<label for="a-'+i+'"><span>Attended</span><input class="num" id="a-'+i+'" data-f="a" type="number" inputmode="numeric" min="0" step="1" value="'+s.a+'"></label>'+
+        '<label for="t-'+i+'"><span>Held</span><input class="num" id="t-'+i+'" data-f="t" type="number" inputmode="numeric" min="0" step="1" value="'+s.t+'"></label>'+
+      '</div>'+
+      '<div class="acts"><button class="btn" id="abs-'+i+'" data-act="abs" type="button">Absent</button><button class="btn solid" id="pre-'+i+'" data-act="pre" type="button">Present</button></div>'+
+    '</article>';
+  }
+
+  function paintBar(bar,fill,tick,r){
+    fill.style.width=r.w+'%';
+    tick.style.left=state.min+'%';
+    bar.setAttribute('aria-label',r.pct==='–'?'No attendance yet':r.pct+' attended, minimum '+state.min+'%');
+  }
+  function paintCard(el,s){
+    var r=calc(s.a,s.t,state.min);
+    el.className='card '+r.status;
+    el.querySelector('.pct').textContent=r.pct;
+    el.querySelector('.pill').textContent=r.label;
+    paintBar(el.querySelector('.bar'),el.querySelector('.fill'),el.querySelector('.tick'),r);
+    el.querySelector('.msg').textContent=r.msg;
+    ['a','t'].forEach(function(k){
+      var inp=el.querySelector('[data-f="'+k+'"]');
+      if(inp!==document.activeElement) inp.value=s[k];
+    });
+    el.querySelector('.del').setAttribute('aria-label','Delete '+(s.name||'subject'));
+  }
+  function paintOverall(){
+    var A=0,T=0,worst=null;
+    state.subjects.forEach(function(s){
+      if(s.a>s.t||s.t===0) return;
+      A+=s.a; T+=s.t;
+      if(!worst || s.a*worst.t < worst.a*s.t) worst=s;
+    });
+    var r=T===0?{status:'none',pct:'–',label:'No data',w:0,msg:state.subjects.length?'Enter lectures held for a subject to see the overall figure.':'Add a subject to start.'}:calc(A,T,state.min);
+    if(T>0) r.msg='Across all subjects: '+r.msg.charAt(0).toLowerCase()+r.msg.slice(1);
+    $('overall').className='ov '+r.status;
+    $('ov-pct').textContent=r.pct;
+    $('ov-pill').textContent=r.label;
+    paintBar($('ov-bar'),$('ov-fill'),$('ov-tick'),r);
+    $('ov-msg').textContent=r.msg;
+    var wEl=$('ov-worst');
+    if(worst && state.subjects.length>1){wEl.hidden=false; wEl.textContent='Lowest: '+(worst.name||'Unnamed subject')+' at '+pctText(worst.a,worst.t)}
+    else wEl.hidden=true;
+  }
+  function sync(){
+    var list=$('list'), have=[].map.call(list.children,function(c){return c.getAttribute('data-id')}).join(),
+        want=state.subjects.map(function(s){return s.id}).join();
+    if(have!==want) list.innerHTML=state.subjects.map(cardHTML).join('');
+    [].forEach.call(list.children,function(el,idx){paintCard(el,state.subjects[idx])});
+    paintOverall();
+    if($('min')!==document.activeElement) $('min').value=state.min;
+    $('sample').hidden=!state.sample;
+    $('undo').disabled=!history.length;
+  }
+  function snap(){
+    history.push(JSON.stringify({subjects:state.subjects,sample:state.sample}));
+    if(history.length>30) history.shift();
+  }
+  function find(id){return state.subjects.filter(function(s){return s.id===id})[0]}
+  function commit(){save(); sync()}
+
+  $('list').addEventListener('click',function(e){
+    var b=e.target.closest('button[data-act]'); if(!b) return;
+    var card=b.closest('.card'), s=find(card.getAttribute('data-id')); if(!s) return;
+    var act=b.getAttribute('data-act');
+    snap();
+    if(act==='pre'){s.a=Math.min(s.a+1,9999);s.t=Math.min(s.t+1,9999)}
+    else if(act==='abs'){s.t=Math.min(s.t+1,9999)}
+    else if(act==='del'){state.subjects=state.subjects.filter(function(x){return x!==s})}
+    commit();
+  });
+  $('list').addEventListener('change',function(e){
+    var el=e.target, f=el.getAttribute('data-f'); if(!f) return;
+    var s=find(el.closest('.card').getAttribute('data-id')); if(!s) return;
+    if(f==='name'){s.name=el.value.trim().slice(0,40)}
+    else{snap(); var v=Math.min(9999,Math.max(0,parseInt(el.value,10)||0)); s[f]=v; el.value=v}
+    commit();
+  });
+  $('list').addEventListener('input',function(e){
+    var el=e.target;
+    if(el.getAttribute('data-f')==='name'){var s=find(el.closest('.card').getAttribute('data-id')); if(s){s.name=el.value.slice(0,40); save()}}
+  });
+
+  $('min').addEventListener('input',function(e){
+    var v=parseInt(e.target.value,10);
+    if(v>=1&&v<=100){state.min=v; commit()}
+  });
+  $('min').addEventListener('change',function(e){e.target.value=state.min});
+
+  $('add').addEventListener('submit',function(e){
+    e.preventDefault();
+    var inp=$('new-name'), name=inp.value.trim(), err=$('err');
+    if(!name){err.textContent='Type a subject name first.'; err.hidden=false; inp.focus(); return}
+    err.hidden=true;
+    snap();
+    if(state.sample){state.subjects=[]; state.sample=false}
+    state.subjects.push({id:uid(),name:name.slice(0,40),a:0,t:0});
+    inp.value='';
+    commit();
+  });
+  $('clear-samples').addEventListener('click',function(){
+    snap(); state.subjects=[]; state.sample=false; commit();
+  });
+  $('undo').addEventListener('click',function(){
+    var last=history.pop(); if(!last) return;
+    var d=JSON.parse(last); state.subjects=d.subjects; state.sample=d.sample; commit();
+  });
+  $('reset').addEventListener('click',function(e){
+    var b=e.currentTarget;
+    if(b.getAttribute('data-armed')!=='1'){
+      b.setAttribute('data-armed','1'); b.textContent='Tap again to erase everything';
+      clearTimeout(armTimer);
+      armTimer=setTimeout(function(){b.removeAttribute('data-armed'); b.textContent='Erase everything'},4000);
+      return;
+    }
+    clearTimeout(armTimer); b.removeAttribute('data-armed'); b.textContent='Erase everything';
+    history=[]; state={min:75,sample:false,subjects:[]}; commit();
+  });
+
+  function start(d){
+    state=valid(d)?d:load();
+    if(typeof state.sample!=='boolean') state.sample=false;
+    sync();
+  }
+  if(window.claude&&window.claude.hot&&window.claude.hot.snapshot){window.claude.hot.snapshot(function(){return state})}
+  if(window.claude&&window.claude.hot&&window.claude.hot.ready){window.claude.hot.ready(start)}
+  else start((window.claude&&window.claude.hot&&window.claude.hot.data)||{});
+})();
+</script>
+</body>
+</html>
